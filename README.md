@@ -2,6 +2,9 @@
 
 A 2D interactive flood simulation and safe route-finding game built with **C++**, **OpenGL** and **FreeGLUT** for the **Computer Graphics & Image Processing Lab (CSE 402)** course.
 
+## Project Walkthrough & DemoVideo
+[![Watch Flood Escape Demo](assets/gameplay.jpeg)]([YOUR_GOOGLE_DRIVE_LINK](https://drive.google.com/file/d/11gEgIFTLCydh0m6Cmj3ymY95IdlEcOQq/view?usp=sharing))
+
 ---
 
 ## Project Information
