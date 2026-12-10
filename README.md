@@ -2,15 +2,22 @@
 
 A 2D interactive flood simulation and safe route-finding game built with **C++**, **OpenGL**, **FreeGLUT**, and **WinMM procedural audio** for the **Computer Graphics & Image Processing Lab (CSE 402)** course.
 
-## Project Presentation & Demo Video
+## Game Trailer
 
-[![Watch Flood Escape Presentation & Demo](assets/gameplay.jpeg)](https://drive.google.com/file/d/11gEgIFTLCydh0m6Cmj3ymY95IdlEcOQq/view?usp=sharing)
+[![Watch Flood Escape Trailer](assets/gameplay.jpeg)](https://drive.google.com/file/d/17KYX8HsY-zCA68tR9QvaLY9aPuEwxxYy/view?usp=sharing)
 
-**[Watch the Full Project Presentation & Live Demo on Google Drive](https://drive.google.com/file/d/11gEgIFTLCydh0m6Cmj3ymY95IdlEcOQq/view?usp=sharing)**
+**[Watch the Flood Escape Game Trailer on Google Drive](https://drive.google.com/file/d/17KYX8HsY-zCA68tR9QvaLY9aPuEwxxYy/view?usp=sharing)**
 
-> The video (Bangla voice-over) demonstrates opening and building the project in Code::Blocks (0 errors, 0 warnings) and walks through every feature: the 15×15 cartoon map, rising flood, real-time BFS safe path, dynamic navbar indicators, overhead contextual signs, procedural sound effects, pause & info panel, game over/restart, and escaping to the shelter.
+*Click the banner above to watch the short game trailer.*
+
+---
+
+## Presentation & Full Demo
 
 - **Presentation Slides:** [Flood-Escape.pptx](docs/Flood-Escape.pptx)
+- **Full Presentation & Demo Video:** [Watch the Full Presentation & Live Demo on Google Drive](https://drive.google.com/file/d/11gEgIFTLCydh0m6Cmj3ymY95IdlEcOQq/view?usp=sharing)
+
+> The full demo video (Bangla voice-over) demonstrates opening and building the project in Code::Blocks (0 errors, 0 warnings) and walks through every feature: the 15×15 cartoon map, rising flood, real-time BFS safe path, dynamic navbar indicators, overhead contextual signs, procedural sound effects, pause & info panel, game over/restart, and escaping to the shelter.
 
 ---
 
@@ -117,7 +124,7 @@ Flood-Escape/
 ├── .gitignore                # Excludes local build outputs (bin/, obj/, .exe, .dll)
 ├── README.md                 # Project documentation
 ├── assets/
-│   ├── gameplay.jpeg         # Game banner & presentation thumbnail
+│   ├── gameplay.jpeg         # Game banner & trailer thumbnail
 │   └── map.jpeg              # Annotated 15x15 map & UI overview
 └── docs/
     └── Flood-Escape.pptx     # Final project presentation slides
