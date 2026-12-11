@@ -29,18 +29,7 @@ A 2D interactive flood simulation and safe route-finding game built with **C++**
 
 > The full demo video (Bangla voice-over) demonstrates opening and building the project in Code::Blocks (0 errors, 0 warnings) and walks through every feature: the 15×15 cartoon map, rising flood, real-time BFS safe path, dynamic navbar indicators, overhead contextual signs, procedural sound effects, pause & info panel, game over/restart, and escaping to the shelter.
 
----
 
-## Project Information
-- **Project Title:** Flood Escape – Flood Simulation and Safe Route Finder
-- **Student Name:** Altaf Hosen
-- **Student ID:** 231-115-108
-- **Batch & Section:** 58th Batch, Section (C)
-- **Department:** Computer Science & Engineering, Metropolitan University, Bangladesh
-- **Course:** Computer Graphics & Image Processing Lab (CSE 402)
-- **Submitted to:** Shrabanti Chowdhury, Lecturer, Department of CSE
-
----
 
 ## Overview
 Floods are a recurring challenge in Bangladesh, especially in the Sylhet region. **Flood Escape** simulates a rising flood across a **15×15 cartoonized 2D town map** with houses, branching roads, open ground, and an elevated flood shelter. The flood rises one row from the bottom **every 5 seconds**. The player must reach the shelter before the water blocks the way, guided in real time by the shortest safe path found with **Breadth-First Search (BFS)**.
