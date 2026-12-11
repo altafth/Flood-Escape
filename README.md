@@ -2,6 +2,16 @@
 
 A 2D interactive flood simulation and safe route-finding game built with **C++**, **OpenGL**, **FreeGLUT**, and **WinMM procedural audio** for the **Computer Graphics & Image Processing Lab (CSE 402)** course.
 
+## Play Online (No Installation Required)
+
+[![Play Flood Escape Online](https://img.shields.io/badge/▶_Play_Online-Flood_Escape-2ea44f?style=for-the-badge)](https://flood-escaper.netlify.app/)
+
+**[Play Flood Escape directly in your browser (PC & Mobile)](https://flood-escaper.netlify.app/)**
+
+*Controls: Arrow keys / WASD to move, `P` to pause, `M` to mute, `R` to restart, `F` for fullscreen (touch controls included on mobile).*
+
+---
+
 ## Game Trailer
 
 [![Watch Flood Escape Trailer](assets/gameplay.jpeg)](https://drive.google.com/file/d/17KYX8HsY-zCA68tR9QvaLY9aPuEwxxYy/view?usp=sharing)
@@ -73,7 +83,7 @@ Floods are a recurring challenge in Bangladesh, especially in the Sylhet region.
 
 1. Clone this repository or download and extract the ZIP:
    ```bash
-   git clone [https://github.com/YOUR_USERNAME/Flood-Escape.git](https://github.com/YOUR_USERNAME/Flood-Escape.git)
+   git clone [https://github.com/altafth/Flood-Escape.git](https://github.com/altafth/Flood-Escape.git)
    ```
 2. Open the **`Flood-Escape`** folder and double-click **`flood5.cbp`** (or in Code::Blocks: **File → Open… → `flood5.cbp`**).
 3. Press **`F9`** (**Build → Build and run**).
@@ -119,10 +129,12 @@ Every walkable cell has a uniform movement cost of **1 step** (unweighted grid),
 ## Project Structure
 ```text
 Flood-Escape/
-├── main.cpp                  # Complete game source (logic, rendering, WinMM audio, input)
+├── main.cpp                  # Complete C++/OpenGL game source (logic, rendering, WinMM audio)
 ├── flood5.cbp                # Code::Blocks project file (Debug / Release targets)
 ├── .gitignore                # Excludes local build outputs (bin/, obj/, .exe, .dll)
 ├── README.md                 # Project documentation
+├── web/
+│   └── index.html            # Standalone HTML5 Canvas + Web Audio browser port
 ├── assets/
 │   ├── gameplay.jpeg         # Game banner & trailer thumbnail
 │   └── map.jpeg              # Annotated 15x15 map & UI overview

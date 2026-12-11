@@ -1,0 +1,1326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Flood Escape - Cartoon 2D Edition</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #141821;
+      color: #e6ecf5;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #stage {
+      width: 100%;
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 6px;
+    }
+
+    #gameCanvas {
+      display: block;
+      background: #1a1f29;
+      box-shadow: 0 12px 38px rgba(0, 0, 0, 0.55);
+      border-radius: 4px;
+      cursor: pointer;
+      touch-action: none;
+    }
+
+    /* Compact touch controls shown only on touch / narrow screens */
+    #touchControls {
+      display: none;
+      width: 100%;
+      max-width: 420px;
+      padding: 8px 12px 12px;
+      gap: 10px;
+      align-items: center;
+      justify-content: space-between;
+      flex: 0 0 auto;
+    }
+
+    .dpad {
+      display: grid;
+      grid-template-columns: repeat(3, 48px);
+      grid-template-rows: repeat(2, 44px);
+      gap: 6px;
+    }
+
+    .dpad button, .touch-actions button {
+      background: #242d3d;
+      color: #ffde4d;
+      border: 1.5px solid #566580;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .dpad button:active, .touch-actions button:active {
+      background: #ffde4d;
+      color: #141821;
+    }
+
+    .dpad .empty {
+      visibility: hidden;
+    }
+
+    .touch-actions {
+      display: grid;
+      grid-template-columns: repeat(2, 68px);
+      grid-template-rows: repeat(2, 44px);
+      gap: 6px;
+    }
+
+    .touch-actions button {
+      font-size: 12px;
+      color: #e6ecf5;
+    }
+
+    @media (hover: none) and (pointer: coarse), (max-width: 640px) {
+      #touchControls {
+        display: flex;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="gameCanvas" aria-label="Flood Escape 2D Game"></canvas>
+  </div>
+
+  <div id="touchControls" aria-label="Mobile Controls">
+    <div class="dpad">
+      <div class="empty"></div>
+      <button type="button" data-dir="up" aria-label="Move Up">&#9650;</button>
+      <div class="empty"></div>
+      <button type="button" data-dir="left" aria-label="Move Left">&#9664;</button>
+      <button type="button" data-dir="down" aria-label="Move Down">&#9660;</button>
+      <button type="button" data-dir="right" aria-label="Move Right">&#9654;</button>
+    </div>
+    <div class="touch-actions">
+      <button type="button" data-act="pause">Pause</button>
+      <button type="button" data-act="info">Info</button>
+      <button type="button" data-act="mute">Mute</button>
+      <button type="button" data-act="restart">Restart</button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const PI = Math.PI;
+      const N = 15;             // 15 x 15 grid
+      const RISE_SEC = 5;       // flood rises every 5 seconds
+      const WORLD_W = 15.0;
+      const WORLD_H = 16.2;
+      const BASE_WIN_W = 780;
+      const BASE_WIN_H = 840;
+
+      // Cell types
+      const GROUND = 0;
+      const HOUSE = 1;
+      const ROAD = 2;
+      const SHELTER = 4;
+
+      // Complex 15x15 map written top-to-bottom (row 0 = top, y = 14)
+      const layout = [
+        [0,0,0,0,0,0,0,0,0,0,0,0,4,0,0],
+        [0,1,2,2,2,2,2,2,2,1,1,0,2,0,0],
+        [0,1,2,0,1,1,0,2,0,1,1,0,2,1,0],
+        [0,0,2,0,1,1,0,2,2,2,2,2,2,1,0],
+        [2,2,2,2,2,0,0,2,0,0,1,0,2,0,0],
+        [0,1,0,1,2,0,1,2,0,1,1,0,2,2,2],
+        [0,1,0,1,2,2,2,2,2,2,0,0,1,0,2],
+        [0,0,0,0,2,0,1,0,0,2,1,1,1,0,2],
+        [2,2,2,2,2,0,1,1,0,2,2,2,2,2,2],
+        [0,1,2,0,0,0,0,0,0,2,0,1,1,0,0],
+        [0,1,2,1,1,2,2,2,2,2,0,1,1,0,0],
+        [0,0,2,1,1,2,0,1,0,2,0,0,0,0,0],
+        [0,2,2,2,2,2,0,1,0,2,2,2,2,2,0],
+        [0,1,1,0,2,0,0,0,0,0,1,1,0,2,0],
+        [0,1,1,0,2,2,2,2,2,0,1,1,0,2,0]
+      ];
+
+      // ---------------------------------------------------------------------
+      // PROCEDURAL IN-MEMORY SOUND ENGINE (Web Audio API port of WinMM engine)
+      // ---------------------------------------------------------------------
+      let soundMuted = false;
+      let audioCtx = null;
+      const soundBuffers = {};
+
+      const SND = {
+        STEP: "step",
+        BLOCKED: "blocked",
+        DANGER: "danger",
+        FLOOD: "flood",
+        CLICK: "click",
+        WIN: "win",
+        LOSE: "lose"
+      };
+
+      function ensureAudio() {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return false;
+          audioCtx = new AC();
+          initSounds();
+        }
+        if (audioCtx.state === "suspended") {
+          audioCtx.resume().catch(() => {});
+        }
+        return true;
+      }
+
+      function buildAudioBuffer(freqs, durs, volume, waveType) {
+        const sampleRate = 22050;
+        let totalSamples = 0;
+        for (let i = 0; i < durs.length; i++) {
+          totalSamples += Math.floor(sampleRate * durs[i]);
+        }
+        const buffer = audioCtx.createBuffer(1, Math.max(1, totalSamples), sampleRate);
+        const data = buffer.getChannelData(0);
+
+        let offset = 0;
+        for (let seg = 0; seg < freqs.length; seg++) {
+          const count = Math.floor(sampleRate * durs[seg]);
+          const f = freqs[seg];
+          for (let i = 0; i < count; i++) {
+            const t = i / sampleRate;
+            const progress = i / count;
+
+            let env = 1.0;
+            if (progress < 0.08) env = progress / 0.08;
+            else env = Math.pow(1.0 - progress, 1.3);
+
+            let s = 0.0;
+            if (f > 0.0) {
+              const phase = 2.0 * PI * f * t;
+              if (waveType === 0) {
+                s = Math.sin(phase);
+              } else if (waveType === 1) {
+                s = (2.0 / PI) * Math.asin(Math.sin(phase));
+              } else if (waveType === 2) {
+                s = (Math.sin(phase) >= 0.0 ? 0.65 : -0.65) + 0.35 * Math.sin(phase);
+              } else {
+                const noise = (Math.random() * 2.0 - 1.0) * 0.35;
+                s = 0.65 * Math.sin(phase) + noise;
+              }
+            }
+            data[offset++] = s * env * volume;
+          }
+        }
+        return buffer;
+      }
+
+      function initSounds() {
+        soundBuffers[SND.STEP]    = buildAudioBuffer([320.0, 440.0], [0.025, 0.030], 0.25, 1);
+        soundBuffers[SND.BLOCKED] = buildAudioBuffer([155.0, 0.0, 125.0], [0.065, 0.025, 0.085], 0.35, 2);
+        soundBuffers[SND.DANGER]  = buildAudioBuffer([760.0, 540.0], [0.075, 0.095], 0.35, 2);
+        soundBuffers[SND.FLOOD]   = buildAudioBuffer([115.0, 92.0, 78.0], [0.10, 0.12, 0.14], 0.32, 3);
+        soundBuffers[SND.CLICK]   = buildAudioBuffer([620.0, 840.0], [0.02, 0.025], 0.25, 0);
+        soundBuffers[SND.WIN]     = buildAudioBuffer([523.25, 659.25, 783.99, 1046.50], [0.09, 0.09, 0.09, 0.28], 0.40, 1);
+        soundBuffers[SND.LOSE]    = buildAudioBuffer([392.00, 349.23, 311.13, 261.63], [0.13, 0.13, 0.13, 0.32], 0.38, 2);
+      }
+
+      let currentSource = null;
+      function playGameSound(snd) {
+        if (soundMuted) return;
+        if (!ensureAudio()) return;
+        const buf = soundBuffers[snd];
+        if (!buf) return;
+        try {
+          if (currentSource) {
+            try { currentSource.stop(); } catch (_) {}
+          }
+          const src = audioCtx.createBufferSource();
+          src.buffer = buf;
+          src.connect(audioCtx.destination);
+          src.start();
+          currentSource = src;
+        } catch (_) {}
+      }
+
+      // ---------------------------------------------------------------------
+      // GAME STATE
+      // ---------------------------------------------------------------------
+      const cellType = Array.from({ length: N }, () => new Array(N).fill(GROUND));
+      const flooded  = Array.from({ length: N }, () => new Array(N).fill(false));
+      const onPath   = Array.from({ length: N }, () => new Array(N).fill(false));
+
+      let playerX = 2;
+      let playerY = 2;
+      let lastSpawnX = -1;
+      let lastSpawnY = -1;
+      const shelterX = 12;
+      const shelterY = 14;
+
+      let waterLevel = 1;
+      let secondsLeft = RISE_SEC;
+      let floodAccum = 0.0;
+      let moves = 0;
+      let pathLen = 0;
+      let pathFound = false;
+      let state = 0;            // 0 = playing, 1 = escaped, 2 = game over
+      let isPaused = false;
+      let animTime = 0.0;
+
+      // Overhead 1-second character sign (0 = none, 1 = blocked, 2 = danger)
+      let overheadSign = 0;
+      let signTimer = 0.0;
+
+      // Top-bar buttons
+      let showSidePanel = false;
+      const btnSize = 0.72;
+      const pauseBtnX = 13.10, pauseBtnY = 15.24;
+      const btnX      = 14.00, btnY      = 15.24;
+
+      // Dynamic clickable button bounds
+      let restartBoxX = 4.60, restartBoxY = 6.28, restartBoxW = 5.80, restartBoxH = 0.65;
+      let resumeBoxX  = 3.80, resumeBoxY  = 6.68, resumeBoxW  = 7.40, resumeBoxH  = 0.65;
+
+      // Canvas & scaling
+      const canvas = document.getElementById("gameCanvas");
+      const stage = document.getElementById("stage");
+      const ctx = canvas.getContext("2d");
+
+      let cssW = BASE_WIN_W;
+      let cssH = BASE_WIN_H;
+      let scale = BASE_WIN_W / WORLD_W; // CSS pixels per world unit
+      let uiScale = 1.0;
+
+      function resizeCanvas() {
+        const rect = stage.getBoundingClientRect();
+        const availW = Math.max(240, rect.width - 12);
+        const availH = Math.max(260, rect.height - 12);
+        const aspect = WORLD_W / WORLD_H;
+
+        if (availW / availH > aspect) {
+          cssH = Math.floor(availH);
+          cssW = Math.floor(cssH * aspect);
+        } else {
+          cssW = Math.floor(availW);
+          cssH = Math.floor(cssW / aspect);
+        }
+
+        const dpr = window.devicePixelRatio || 1;
+        canvas.style.width = cssW + "px";
+        canvas.style.height = cssH + "px";
+        canvas.width = Math.round(cssW * dpr);
+        canvas.height = Math.round(cssH * dpr);
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        scale = cssW / WORLD_W;
+        uiScale = cssH / BASE_WIN_H;
+      }
+
+      // ---------------------------------------------------------------------
+      // GAME LOGIC
+      // ---------------------------------------------------------------------
+      function updateFlood() {
+        for (let y = 0; y < waterLevel; y++) {
+          for (let x = 0; x < N; x++) {
+            if (cellType[x][y] !== SHELTER) {
+              flooded[x][y] = true;
+            }
+          }
+        }
+      }
+
+      // BFS (Breadth-First Search) for shortest safe path
+      function findPath() {
+        for (let x = 0; x < N; x++) {
+          for (let y = 0; y < N; y++) {
+            onPath[x][y] = false;
+          }
+        }
+        pathFound = false;
+        pathLen = 0;
+
+        const visited = Array.from({ length: N }, () => new Array(N).fill(false));
+        const dist    = Array.from({ length: N }, () => new Array(N).fill(0));
+        const parX    = Array.from({ length: N }, () => new Array(N).fill(-1));
+        const parY    = Array.from({ length: N }, () => new Array(N).fill(-1));
+
+        const queue = [[playerX, playerY]];
+        let head = 0;
+        visited[playerX][playerY] = true;
+        dist[playerX][playerY] = 0;
+
+        const dx = [1, -1, 0, 0];
+        const dy = [0, 0, 1, -1];
+
+        while (head < queue.length) {
+          const [cx, cy] = queue[head++];
+          for (let i = 0; i < 4; i++) {
+            const nx = cx + dx[i];
+            const ny = cy + dy[i];
+            if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+            if (visited[nx][ny]) continue;
+            if (flooded[nx][ny]) continue;
+            if (cellType[nx][ny] === HOUSE) continue;
+            visited[nx][ny] = true;
+            dist[nx][ny] = dist[cx][cy] + 1;
+            parX[nx][ny] = cx;
+            parY[nx][ny] = cy;
+            queue.push([nx, ny]);
+          }
+        }
+
+        if (visited[shelterX][shelterY]) {
+          pathFound = true;
+          pathLen = dist[shelterX][shelterY];
+          let x = shelterX;
+          let y = shelterY;
+          while (!(x === playerX && y === playerY)) {
+            onPath[x][y] = true;
+            const px = parX[x][y];
+            const py = parY[x][y];
+            x = px;
+            y = py;
+          }
+        }
+      }
+
+      function initGame() {
+        for (let r = 0; r < N; r++) {
+          for (let x = 0; x < N; x++) {
+            cellType[x][N - 1 - r] = layout[r][x];
+            flooded[x][N - 1 - r] = false;
+          }
+        }
+
+        waterLevel = 1;
+        secondsLeft = RISE_SEC;
+        floodAccum = 0.0;
+        moves = 0;
+        state = 0;
+        isPaused = false;
+        overheadSign = 0;
+        signTimer = 0.0;
+        updateFlood();
+
+        // Collect valid random spawn positions in lower-to-mid rows (y = 1..6)
+        const candidates = [];
+        for (let y = 1; y <= 6; y++) {
+          for (let x = 0; x < N; x++) {
+            if (
+              cellType[x][y] !== HOUSE &&
+              !flooded[x][y] &&
+              !(x === shelterX && y === shelterY) &&
+              !(x === lastSpawnX && y === lastSpawnY)
+            ) {
+              candidates.push([x, y]);
+            }
+          }
+        }
+
+        if (candidates.length > 0) {
+          for (let tries = 0; tries < 30; tries++) {
+            const idx = Math.floor(Math.random() * candidates.length);
+            playerX = candidates[idx][0];
+            playerY = candidates[idx][1];
+            findPath();
+            if (pathFound) break;
+          }
+        } else {
+          playerX = 2;
+          playerY = 2;
+          findPath();
+        }
+
+        lastSpawnX = playerX;
+        lastSpawnY = playerY;
+      }
+
+      function riseWater() {
+        if (waterLevel < N - 1) {
+          waterLevel++;
+          updateFlood();
+        }
+        if (flooded[playerX][playerY]) {
+          state = 2;
+          playGameSound(SND.LOSE);
+        } else {
+          playGameSound(SND.FLOOD);
+        }
+        findPath();
+      }
+
+      function movePlayer(dx, dy) {
+        if (state !== 0 || isPaused) return;
+        const nx = playerX + dx;
+        const ny = playerY + dy;
+
+        if (nx < 0 || ny < 0 || nx >= N || ny >= N || cellType[nx][ny] === HOUSE) {
+          overheadSign = 1;
+          signTimer = 1.0;
+          playGameSound(SND.BLOCKED);
+          return;
+        }
+
+        playerX = nx;
+        playerY = ny;
+        moves++;
+
+        if (flooded[nx][ny]) {
+          state = 2;
+          playGameSound(SND.LOSE);
+        } else if (nx === shelterX && ny === shelterY) {
+          state = 1;
+          playGameSound(SND.WIN);
+        } else if (dy < 0) {
+          overheadSign = 2;
+          signTimer = 1.0;
+          playGameSound(SND.DANGER);
+        } else {
+          playGameSound(SND.STEP);
+        }
+
+        findPath();
+      }
+
+      // ---------------------------------------------------------------------
+      // DRAWING PRIMITIVES (OpenGL World Coordinates -> HTML5 Canvas)
+      // ---------------------------------------------------------------------
+      function px(x) { return x * scale; }
+      function py(y) { return (WORLD_H - y) * scale; }
+      function rgba(r, g, b, a = 1.0) {
+        return `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${a})`;
+      }
+
+      function drawRect(x, y, w, h, r, g, b, a = 1.0) {
+        ctx.fillStyle = rgba(r, g, b, a);
+        ctx.fillRect(px(x), py(y + h), w * scale, h * scale);
+      }
+
+      function drawRectOutline(x, y, w, h, r, g, b, lw = 1.4) {
+        ctx.strokeStyle = rgba(r, g, b, 1.0);
+        ctx.lineWidth = lw * Math.max(0.75, uiScale);
+        ctx.strokeRect(px(x), py(y + h), w * scale, h * scale);
+      }
+
+      function drawCircle(cx, cy, rad, r, g, b, a = 1.0) {
+        ctx.beginPath();
+        ctx.arc(px(cx), py(cy), rad * scale, 0, 2 * PI);
+        ctx.fillStyle = rgba(r, g, b, a);
+        ctx.fill();
+      }
+
+      function drawCircleOutline(cx, cy, rad, r, g, b, lw = 1.4) {
+        ctx.beginPath();
+        ctx.arc(px(cx), py(cy), rad * scale, 0, 2 * PI);
+        ctx.strokeStyle = rgba(r, g, b, 1.0);
+        ctx.lineWidth = lw * Math.max(0.75, uiScale);
+        ctx.stroke();
+      }
+
+      function drawLine(x1, y1, x2, y2, r, g, b, lw = 1.4, a = 1.0) {
+        ctx.beginPath();
+        ctx.moveTo(px(x1), py(y1));
+        ctx.lineTo(px(x2), py(y2));
+        ctx.strokeStyle = rgba(r, g, b, a);
+        ctx.lineWidth = lw * Math.max(0.75, uiScale);
+        ctx.stroke();
+      }
+
+      function drawTriangle(x1, y1, x2, y2, x3, y3, r, g, b, a = 1.0) {
+        ctx.beginPath();
+        ctx.moveTo(px(x1), py(y1));
+        ctx.lineTo(px(x2), py(y2));
+        ctx.lineTo(px(x3), py(y3));
+        ctx.closePath();
+        ctx.fillStyle = rgba(r, g, b, a);
+        ctx.fill();
+      }
+
+      function drawTriangleOutline(x1, y1, x2, y2, x3, y3, r, g, b, lw = 1.6) {
+        ctx.beginPath();
+        ctx.moveTo(px(x1), py(y1));
+        ctx.lineTo(px(x2), py(y2));
+        ctx.lineTo(px(x3), py(y3));
+        ctx.closePath();
+        ctx.strokeStyle = rgba(r, g, b, 1.0);
+        ctx.lineWidth = lw * Math.max(0.75, uiScale);
+        ctx.stroke();
+      }
+
+      // Font helper matching GLUT_BITMAP_HELVETICA_10 / 12 / 18 proportions
+      function setFont(baseSize, bold = false) {
+        const pxSize = Math.max(7, baseSize * uiScale);
+        ctx.font = `${bold ? "700 " : "600 "}${pxSize}px Helvetica, Arial, sans-serif`;
+      }
+
+      function drawText(x, y, text, baseSize, r, g, b, bold = false) {
+        setFont(baseSize, bold);
+        ctx.fillStyle = rgba(r, g, b, 1.0);
+        ctx.textAlign = "left";
+        ctx.textBaseline = "alphabetic";
+        ctx.fillText(text, px(x), py(y));
+      }
+
+      function textWorldWidth(text, baseSize, bold = false) {
+        setFont(baseSize, bold);
+        return ctx.measureText(text).width / scale;
+      }
+
+      function drawCenteredText(cx, y, text, baseSize, r, g, b, bold = false) {
+        setFont(baseSize, bold);
+        ctx.fillStyle = rgba(r, g, b, 1.0);
+        ctx.textAlign = "center";
+        ctx.textBaseline = "alphabetic";
+        ctx.fillText(text, px(cx), py(y));
+      }
+
+      // ---------------------------------------------------------------------
+      // CARTOONIZED TILE & OBJECT RENDERERS
+      // ---------------------------------------------------------------------
+      function drawGroundTile(x, y) {
+        const alt = (x + y) % 2 === 0;
+        if (alt) drawRect(x, y, 1.0, 1.0, 0.36, 0.72, 0.32);
+        else     drawRect(x, y, 1.0, 1.0, 0.33, 0.68, 0.29);
+
+        const seed = (x * 17 + y * 31) % 8;
+        if (seed === 1 || seed === 4) {
+          const gx = x + 0.25, gy = y + 0.25;
+          drawLine(gx, gy, gx - 0.06, gy + 0.12, 0.22, 0.52, 0.18, 1.3);
+          drawLine(gx, gy, gx,        gy + 0.14, 0.22, 0.52, 0.18, 1.3);
+          drawLine(gx, gy, gx + 0.06, gy + 0.11, 0.22, 0.52, 0.18, 1.3);
+        }
+        if (seed === 2 || seed === 5) {
+          const gx = x + 0.72, gy = y + 0.68;
+          drawLine(gx, gy, gx - 0.05, gy + 0.10, 0.22, 0.52, 0.18, 1.3);
+          drawLine(gx, gy, gx + 0.05, gy + 0.10, 0.22, 0.52, 0.18, 1.3);
+        }
+        if (seed === 3) {
+          drawCircle(x + 0.24, y + 0.74, 0.09, 0.18, 0.50, 0.18);
+          drawCircle(x + 0.32, y + 0.76, 0.08, 0.22, 0.58, 0.20);
+        }
+        if (seed === 6) {
+          drawCircle(x + 0.75, y + 0.25, 0.045, 1.0, 0.92, 0.25);
+          drawCircle(x + 0.75, y + 0.25, 0.02,  0.95, 0.55, 0.1);
+        }
+      }
+
+      function isRoadOrShelter(x, y) {
+        if (x < 0 || y < 0 || x >= N || y >= N) return false;
+        return cellType[x][y] === ROAD || cellType[x][y] === SHELTER;
+      }
+
+      function drawRoadTile(x, y) {
+        drawRect(x, y, 1.0, 1.0, 0.68, 0.68, 0.66);
+        drawRect(x + 0.06, y + 0.06, 0.88, 0.88, 0.30, 0.32, 0.36);
+
+        const left  = isRoadOrShelter(x - 1, y);
+        const right = isRoadOrShelter(x + 1, y);
+        const up    = isRoadOrShelter(x, y + 1);
+        const down  = isRoadOrShelter(x, y - 1);
+
+        if (left)  drawRect(x,        y + 0.06, 0.08, 0.88, 0.30, 0.32, 0.36);
+        if (right) drawRect(x + 0.92, y + 0.06, 0.08, 0.88, 0.30, 0.32, 0.36);
+        if (down)  drawRect(x + 0.06, y,        0.88, 0.08, 0.30, 0.32, 0.36);
+        if (up)    drawRect(x + 0.06, y + 0.92, 0.88, 0.08, 0.30, 0.32, 0.36);
+
+        const mr = 0.98, mg = 0.84, mb = 0.22;
+        if ((left || right) && !(up || down)) {
+          drawRect(x + 0.12, y + 0.47, 0.28, 0.06, mr, mg, mb);
+          drawRect(x + 0.60, y + 0.47, 0.28, 0.06, mr, mg, mb);
+        } else if ((up || down) && !(left || right)) {
+          drawRect(x + 0.47, y + 0.12, 0.06, 0.28, mr, mg, mb);
+          drawRect(x + 0.47, y + 0.60, 0.06, 0.28, mr, mg, mb);
+        } else {
+          drawRect(x + 0.45, y + 0.45, 0.10, 0.10, mr, mg, mb);
+          if (left)  drawRect(x + 0.08, y + 0.47, 0.22, 0.06, mr, mg, mb);
+          if (right) drawRect(x + 0.70, y + 0.47, 0.22, 0.06, mr, mg, mb);
+          if (down)  drawRect(x + 0.47, y + 0.08, 0.06, 0.22, mr, mg, mb);
+          if (up)    drawRect(x + 0.47, y + 0.70, 0.06, 0.22, mr, mg, mb);
+        }
+      }
+
+      function drawHouseTile(x, y) {
+        drawGroundTile(x, y);
+        drawRect(x + 0.14, y + 0.06, 0.78, 0.14, 0.0, 0.0, 0.0, 0.22);
+
+        const altRoof = (x + y) % 2 === 0;
+        const rr = altRoof ? 0.82 : 0.72;
+        const rg = altRoof ? 0.26 : 0.34;
+        const rb = altRoof ? 0.22 : 0.20;
+
+        drawRect(x + 0.66, y + 0.66, 0.12, 0.22, 0.55, 0.25, 0.20);
+        drawRectOutline(x + 0.66, y + 0.66, 0.12, 0.22, 0.15, 0.1, 0.1, 1.1);
+
+        drawRect(x + 0.14, y + 0.12, 0.72, 0.44, 0.96, 0.90, 0.78);
+        drawRectOutline(x + 0.14, y + 0.12, 0.72, 0.44, 0.20, 0.15, 0.12, 1.4);
+
+        drawRect(x + 0.42, y + 0.12, 0.16, 0.26, 0.52, 0.30, 0.16);
+        drawRectOutline(x + 0.42, y + 0.12, 0.16, 0.26, 0.20, 0.12, 0.08, 1.1);
+        drawCircle(x + 0.54, y + 0.24, 0.02, 0.98, 0.85, 0.2);
+
+        const wx = [x + 0.20, x + 0.64];
+        for (let i = 0; i < 2; i++) {
+          drawRect(wx[i], y + 0.26, 0.16, 0.16, 0.58, 0.84, 0.96);
+          drawRectOutline(wx[i], y + 0.26, 0.16, 0.16, 0.20, 0.15, 0.12, 1.1);
+          drawLine(wx[i] + 0.08, y + 0.26, wx[i] + 0.08, y + 0.42, 0.25, 0.20, 0.18, 1.0);
+          drawLine(wx[i],        y + 0.34, wx[i] + 0.16, y + 0.34, 0.25, 0.20, 0.18, 1.0);
+        }
+
+        drawTriangle(x + 0.06, y + 0.55, x + 0.94, y + 0.55, x + 0.50, y + 0.92, rr, rg, rb);
+        drawTriangleOutline(x + 0.06, y + 0.55, x + 0.94, y + 0.55, x + 0.50, y + 0.92, 0.18, 0.10, 0.08, 1.6);
+      }
+
+      function drawShelterTile(x, y) {
+        drawRect(x, y, 1.0, 1.0, 0.78, 0.80, 0.76);
+        drawRectOutline(x + 0.02, y + 0.02, 0.96, 0.96, 1.0, 0.82, 0.12, 2.2);
+
+        drawRect(x + 0.14, y + 0.06, 0.76, 0.18, 0.22, 0.24, 0.28, 0.85);
+
+        const pillars = [x + 0.18, x + 0.38, x + 0.58, x + 0.78];
+        for (let i = 0; i < 4; i++) {
+          drawRect(pillars[i], y + 0.06, 0.07, 0.20, 0.76, 0.78, 0.82);
+          drawRectOutline(pillars[i], y + 0.06, 0.07, 0.20, 0.20, 0.22, 0.26, 1.0);
+        }
+
+        for (let s = 0; s < 4; s++) {
+          const sx = x + 0.05 + s * 0.03;
+          const sy = y + 0.06 + s * 0.05;
+          drawRect(sx, sy, 0.12, 0.05, 0.68, 0.70, 0.74);
+          drawRectOutline(sx, sy, 0.12, 0.05, 0.22, 0.24, 0.28, 0.9);
+        }
+
+        drawRect(x + 0.10, y + 0.24, 0.82, 0.06, 0.60, 0.64, 0.70);
+        drawRectOutline(x + 0.10, y + 0.24, 0.82, 0.06, 0.18, 0.20, 0.25, 1.1);
+
+        drawRect(x + 0.14, y + 0.30, 0.74, 0.44, 0.98, 0.96, 0.90);
+        drawRectOutline(x + 0.14, y + 0.30, 0.74, 0.44, 0.15, 0.18, 0.24, 1.5);
+
+        drawRect(x + 0.12, y + 0.50, 0.78, 0.04, 0.20, 0.52, 0.78);
+        for (let r = 0; r <= 6; r++) {
+          const rx = x + 0.16 + r * 0.115;
+          drawLine(rx, y + 0.54, rx, y + 0.59, 0.25, 0.30, 0.36, 1.0);
+        }
+        drawLine(x + 0.15, y + 0.59, x + 0.86, y + 0.59, 0.25, 0.30, 0.36, 1.0);
+
+        drawRect(x + 0.42, y + 0.30, 0.18, 0.20, 0.18, 0.48, 0.76);
+        drawRectOutline(x + 0.42, y + 0.30, 0.18, 0.20, 0.12, 0.20, 0.30, 1.1);
+        drawLine(x + 0.51, y + 0.30, x + 0.51, y + 0.50, 0.12, 0.20, 0.30, 1.0);
+
+        drawRect(x + 0.20, y + 0.35, 0.15, 0.11, 0.62, 0.86, 0.98);
+        drawRectOutline(x + 0.20, y + 0.35, 0.15, 0.11, 0.18, 0.22, 0.28, 1.0);
+        drawRect(x + 0.67, y + 0.35, 0.15, 0.11, 0.62, 0.86, 0.98);
+        drawRectOutline(x + 0.67, y + 0.35, 0.15, 0.11, 0.18, 0.22, 0.28, 1.0);
+
+        drawRect(x + 0.20, y + 0.60, 0.15, 0.10, 0.62, 0.86, 0.98);
+        drawRectOutline(x + 0.20, y + 0.60, 0.15, 0.10, 0.18, 0.22, 0.28, 1.0);
+        drawRect(x + 0.67, y + 0.60, 0.15, 0.10, 0.62, 0.86, 0.98);
+        drawRectOutline(x + 0.67, y + 0.60, 0.15, 0.10, 0.18, 0.22, 0.28, 1.0);
+
+        drawCircle(x + 0.51, y + 0.64, 0.085, 1.0, 1.0, 1.0);
+        drawCircleOutline(x + 0.51, y + 0.64, 0.085, 0.85, 0.15, 0.15, 1.2);
+        drawRect(x + 0.49,  y + 0.585, 0.04, 0.11, 0.88, 0.12, 0.12);
+        drawRect(x + 0.455, y + 0.62,  0.11, 0.04, 0.88, 0.12, 0.12);
+
+        drawRect(x + 0.10, y + 0.74, 0.82, 0.08, 1.0, 0.76, 0.12);
+        drawRectOutline(x + 0.10, y + 0.74, 0.82, 0.08, 0.22, 0.16, 0.06, 1.3);
+
+        drawRect(x + 0.18, y + 0.82, 0.16, 0.12, 0.16, 0.58, 0.88);
+        drawRectOutline(x + 0.18, y + 0.82, 0.16, 0.12, 0.10, 0.22, 0.35, 1.1);
+
+        const wave = Math.sin(animTime * 4.0) * 0.025;
+        drawLine(x + 0.52, y + 0.82, x + 0.52, y + 0.98, 0.22, 0.22, 0.25, 1.8);
+        drawTriangle(x + 0.52, y + 0.98, x + 0.76, y + 0.93 + wave, x + 0.52, y + 0.88, 0.14, 0.80, 0.30);
+      }
+
+      function drawFloodOverlay(x, y) {
+        drawRect(x, y, 1.0, 1.0, 0.12, 0.48, 0.86, 0.84);
+
+        const shift = Math.sin(animTime * 2.5 + x * 1.1 + y * 0.7) * 0.04;
+        ctx.lineWidth = 1.8 * Math.max(0.75, uiScale);
+        ctx.strokeStyle = rgba(0.65, 0.88, 1.0, 0.85);
+
+        ctx.beginPath();
+        for (let i = 0; i <= 8; i++) {
+          const t = i / 8.0;
+          const wx = x + 0.10 + t * 0.80;
+          const wy = y + 0.30 + Math.sin(t * 2.0 * PI + animTime * 3.0 + x) * 0.04 + shift;
+          if (i === 0) ctx.moveTo(px(wx), py(wy));
+          else ctx.lineTo(px(wx), py(wy));
+        }
+        ctx.stroke();
+
+        ctx.beginPath();
+        for (let i = 0; i <= 8; i++) {
+          const t = i / 8.0;
+          const wx = x + 0.15 + t * 0.70;
+          const wy = y + 0.70 + Math.cos(t * 2.0 * PI + animTime * 2.6 + y) * 0.04 - shift;
+          if (i === 0) ctx.moveTo(px(wx), py(wy));
+          else ctx.lineTo(px(wx), py(wy));
+        }
+        ctx.stroke();
+
+        if (y === waterLevel - 1) {
+          for (let i = 0; i < 4; i++) {
+            const fx = x + 0.12 + i * 0.25;
+            const fy = y + 0.94 + Math.sin(animTime * 4.0 + i + x) * 0.025;
+            drawCircle(fx, fy, 0.065, 0.88, 0.96, 1.0, 0.90);
+          }
+        }
+      }
+
+      function drawPlayer(pX, pY) {
+        const bob = (state === 0 && !isPaused) ? Math.abs(Math.sin(animTime * 4.5)) * 0.04 : 0.0;
+        const cx = pX + 0.50;
+        const by = pY + 0.10;
+
+        drawCircle(cx, by + 0.04, 0.24, 0.0, 0.0, 0.0, 0.28);
+
+        drawRect(cx - 0.13, by + 0.04, 0.10, 0.22, 0.16, 0.24, 0.45);
+        drawRect(cx + 0.03, by + 0.04, 0.10, 0.22, 0.16, 0.24, 0.45);
+        drawRect(cx - 0.15, by + 0.02, 0.12, 0.06, 0.15, 0.15, 0.15);
+        drawRect(cx + 0.03, by + 0.02, 0.12, 0.06, 0.15, 0.15, 0.15);
+
+        drawRect(cx - 0.16, by + 0.24 + bob, 0.32, 0.28, 0.92, 0.18, 0.18);
+        drawRectOutline(cx - 0.16, by + 0.24 + bob, 0.32, 0.28, 0.20, 0.05, 0.05, 1.3);
+
+        drawRect(cx - 0.24, by + 0.28 + bob, 0.08, 0.22, 0.92, 0.18, 0.18);
+        drawRect(cx + 0.16, by + 0.28 + bob, 0.08, 0.22, 0.92, 0.18, 0.18);
+        drawCircle(cx - 0.20, by + 0.26 + bob, 0.045, 0.98, 0.80, 0.64);
+        drawCircle(cx + 0.20, by + 0.26 + bob, 0.045, 0.98, 0.80, 0.64);
+
+        const hy = by + 0.66 + bob;
+        drawCircle(cx, hy, 0.16, 0.98, 0.80, 0.64);
+        drawCircleOutline(cx, hy, 0.16, 0.25, 0.15, 0.10, 1.3);
+
+        // Hair cap
+        ctx.beginPath();
+        ctx.moveTo(px(cx), py(hy + 0.04));
+        for (let i = 0; i <= 12; i++) {
+          const ang = PI * i / 12.0;
+          ctx.lineTo(px(cx + Math.cos(ang) * 0.165), py(hy + 0.03 + Math.sin(ang) * 0.15));
+        }
+        ctx.closePath();
+        ctx.fillStyle = rgba(0.18, 0.12, 0.08);
+        ctx.fill();
+
+        drawCircle(cx - 0.055, hy + 0.01, 0.025, 0.1, 0.1, 0.1);
+        drawCircle(cx + 0.055, hy + 0.01, 0.025, 0.1, 0.1, 0.1);
+
+        if (playerY === waterLevel && state === 0) {
+          drawCircleOutline(cx, hy - 0.06, 0.03, 0.25, 0.1, 0.1, 1.3);
+        } else {
+          ctx.beginPath();
+          ctx.moveTo(px(cx - 0.05), py(hy - 0.05));
+          ctx.lineTo(px(cx),        py(hy - 0.08));
+          ctx.lineTo(px(cx + 0.05), py(hy - 0.05));
+          ctx.strokeStyle = rgba(0.25, 0.10, 0.10);
+          ctx.lineWidth = 1.4 * Math.max(0.75, uiScale);
+          ctx.stroke();
+        }
+      }
+
+      function drawOverheadSign() {
+        if (overheadSign === 0 || signTimer <= 0.0 || state !== 0) return;
+
+        const cx = playerX + 0.50;
+        let cy = playerY + 1.28;
+        if (cy > N - 0.35) cy = N - 0.35;
+
+        if (overheadSign === 1) {
+          drawCircle(cx, cy, 0.28, 1.0, 1.0, 1.0, 0.96);
+          drawCircleOutline(cx, cy, 0.28, 0.20, 0.20, 0.25, 1.4);
+          drawCircleOutline(cx, cy, 0.19, 0.92, 0.14, 0.14, 3.0);
+          drawLine(cx - 0.13, cy + 0.13, cx + 0.13, cy - 0.13, 0.92, 0.14, 0.14, 3.0);
+        } else if (overheadSign === 2) {
+          drawTriangle(cx - 0.28, cy - 0.20, cx + 0.28, cy - 0.20, cx, cy + 0.28, 1.0, 0.80, 0.10, 0.96);
+          drawTriangleOutline(cx - 0.28, cy - 0.20, cx + 0.28, cy - 0.20, cx, cy + 0.28, 0.88, 0.12, 0.10, 2.0);
+          drawRect(cx - 0.03, cy - 0.04, 0.06, 0.18, 0.15, 0.05, 0.05);
+          drawCircle(cx, cy - 0.12, 0.035, 0.15, 0.05, 0.05);
+        }
+      }
+
+      function drawPathDot(x, y) {
+        const pulse = 0.02 * Math.sin(animTime * 5.0 + (x + y) * 0.5);
+        drawCircle(x + 0.5, y + 0.5, 0.18 + pulse, 1.0, 1.0, 0.35, 0.45);
+        drawCircle(x + 0.5, y + 0.5, 0.10 + pulse * 0.5, 1.0, 1.0, 1.0, 0.95);
+        drawCircleOutline(x + 0.5, y + 0.5, 0.10 + pulse * 0.5, 0.15, 0.55, 0.20, 1.1);
+      }
+
+      // ---------------------------------------------------------------------
+      // NAVBAR: SAFE LEVEL + DANGER LEVEL + BUTTONS
+      // ---------------------------------------------------------------------
+      function drawSafeLevelBoxes() {
+        const step = pathFound ? pathLen : (Math.abs(playerX - shelterX) + Math.abs(playerY - shelterY));
+
+        let levelText = "FAR";
+        let r = 0.35, g = 0.42, b = 0.55;
+
+        if (playerX === shelterX && playerY === shelterY) {
+          levelText = "MAXIMUM";
+          r = 0.12; g = 0.78; b = 0.30;
+        } else if (playerY === shelterY) {
+          levelText = "PROXIMITY SAFE";
+          r = 0.10; g = 0.72; b = 0.58;
+        } else if (step <= 1) {
+          levelText = "HIGH";
+          r = 0.16; g = 0.74; b = 0.34;
+        } else if (step === 2) {
+          levelText = "MEDIUM";
+          r = 0.58; g = 0.74; b = 0.18;
+        } else if (step === 3) {
+          levelText = "LOW";
+          r = 0.85; g = 0.62; b = 0.14;
+        }
+
+        const y = 15.24, h = 0.72;
+        const leftX = 4.10, leftW = 1.90;
+        const rightX = 6.00, rightW = 2.35;
+
+        drawRect(leftX, y, leftW, h, 0.22, 0.27, 0.36);
+        drawRectOutline(leftX, y, leftW, h, 0.75, 0.80, 0.88, 1.5);
+        drawCenteredText(leftX + leftW * 0.5, y + 0.25, "SAFE LEVEL", 12, 0.45, 1.0, 0.65, true);
+
+        drawRect(rightX, y, rightW, h, r, g, b);
+        drawRectOutline(rightX, y, rightW, h, 0.95, 0.95, 0.98, 1.5);
+        const fontSize = (playerY === shelterY && playerX !== shelterX) ? 10 : 12;
+        drawCenteredText(rightX + rightW * 0.5, y + 0.26, levelText, fontSize, 1.0, 1.0, 1.0, true);
+      }
+
+      function drawDangerLevelBoxes() {
+        const step = playerY - (waterLevel - 1);
+
+        let levelText = "NEUTRAL";
+        let r = 0.18, g = 0.68, b = 0.36;
+
+        if (step <= 1) {
+          levelText = "HIGH";
+          r = 0.88; g = 0.18; b = 0.18;
+        } else if (step === 2) {
+          levelText = "MEDIUM";
+          r = 0.94; g = 0.52; b = 0.12;
+        } else if (step === 3) {
+          levelText = "LOW";
+          r = 0.82; g = 0.72; b = 0.14;
+        }
+
+        const y = 15.24, h = 0.72;
+        const leftX = 8.55, leftW = 2.30;
+        const rightX = 10.85, rightW = 2.00;
+
+        drawRect(leftX, y, leftW, h, 0.22, 0.27, 0.36);
+        drawRectOutline(leftX, y, leftW, h, 0.75, 0.80, 0.88, 1.5);
+        drawCenteredText(leftX + leftW * 0.5, y + 0.25, "DANGER LEVEL", 12, 1.0, 0.90, 0.35, true);
+
+        drawRect(rightX, y, rightW, h, r, g, b);
+        drawRectOutline(rightX, y, rightW, h, 0.95, 0.95, 0.98, 1.5);
+        drawCenteredText(rightX + rightW * 0.5, y + 0.25, levelText, 12, 1.0, 1.0, 1.0, true);
+      }
+
+      function drawPauseButton() {
+        if (!isPaused) {
+          drawRect(pauseBtnX, pauseBtnY, btnSize, btnSize, 0.18, 0.24, 0.34);
+          drawRectOutline(pauseBtnX, pauseBtnY, btnSize, btnSize, 1.0, 0.86, 0.25, 2.0);
+          drawCenteredText(pauseBtnX + btnSize * 0.5, pauseBtnY + 0.22, "P", 18, 1.0, 0.88, 0.28, true);
+        } else {
+          drawRect(pauseBtnX, pauseBtnY, btnSize, btnSize, 1.0, 0.42, 0.22);
+          drawRectOutline(pauseBtnX, pauseBtnY, btnSize, btnSize, 1.0, 1.0, 1.0, 2.0);
+          drawCenteredText(pauseBtnX + btnSize * 0.5, pauseBtnY + 0.22, "P", 18, 1.0, 1.0, 1.0, true);
+        }
+      }
+
+      function drawPlayButton() {
+        if (!showSidePanel) {
+          drawRect(btnX, btnY, btnSize, btnSize, 0.18, 0.24, 0.34);
+          drawRectOutline(btnX, btnY, btnSize, btnSize, 1.0, 0.86, 0.25, 2.0);
+          drawTriangle(
+            btnX + 0.23, btnY + 0.16,
+            btnX + 0.23, btnY + 0.56,
+            btnX + 0.56, btnY + 0.36,
+            1.0, 0.88, 0.28
+          );
+        } else {
+          drawRect(btnX, btnY, btnSize, btnSize, 1.0, 0.84, 0.22);
+          drawRectOutline(btnX, btnY, btnSize, btnSize, 1.0, 1.0, 1.0, 2.0);
+          drawTriangle(
+            btnX + 0.23, btnY + 0.16,
+            btnX + 0.23, btnY + 0.56,
+            btnX + 0.56, btnY + 0.36,
+            0.12, 0.16, 0.24
+          );
+        }
+      }
+
+      function legendItem(panelX, y, r, g, b, label) {
+        drawRect(panelX + 0.35, y - 0.08, 0.40, 0.40, r, g, b);
+        drawRectOutline(panelX + 0.35, y - 0.08, 0.40, 0.40, 0.9, 0.9, 0.9, 1.0);
+        drawText(panelX + 0.92, y + 0.02, label, 12, 0.92, 0.92, 0.95);
+      }
+
+      function drawToggleSidePanel() {
+        if (!showSidePanel) return;
+
+        const panelX = 9.75;
+        const panelW = 5.15;
+
+        drawRect(panelX, 0.10, panelW, 14.80, 0.14, 0.17, 0.23, 0.96);
+        drawRectOutline(panelX, 0.10, panelW, 14.80, 0.45, 0.52, 0.65, 1.8);
+
+        drawRect(panelX + 0.22, 14.08, panelW - 0.44, 0.60, 0.22, 0.28, 0.38);
+        drawText(panelX + 0.40, 14.26, "STATUS", 18, 1.0, 0.90, 0.35, true);
+
+        drawText(panelX + 0.40, 13.45, `Flooded rows : ${waterLevel} of ${N - 1}`, 12, 1.0, 1.0, 1.0);
+        const riseStr = (state === 0 && waterLevel < N - 1) ? `Next rise in : ${secondsLeft} sec` : "Next rise in : -";
+        drawText(panelX + 0.40, 12.88, riseStr, 12, 1.0, 1.0, 1.0);
+        drawText(panelX + 0.40, 12.31, `Moves taken  : ${moves}`, 12, 1.0, 1.0, 1.0);
+
+        if (pathFound) {
+          drawText(panelX + 0.40, 11.74, `Safe path    : ${pathLen} steps`, 12, 0.45, 1.0, 0.50);
+        } else {
+          drawText(panelX + 0.40, 11.74, "Safe path    : NONE!", 12, 1.0, 0.42, 0.42);
+        }
+
+        if (state === 0 && playerY === waterLevel && waterLevel < N - 1) {
+          drawRect(panelX + 0.22, 10.42, panelW - 0.44, 1.00, 0.55, 0.12, 0.12, 0.92);
+          drawRectOutline(panelX + 0.22, 10.42, panelW - 0.44, 1.00, 1.0, 0.35, 0.35, 1.5);
+          drawText(panelX + 0.40, 11.02, "DANGER! Next rise will", 12, 1.0, 0.95, 0.85);
+          drawText(panelX + 0.40, 10.60, "flood your row. Move UP!", 12, 1.0, 0.95, 0.85);
+        }
+
+        drawRect(panelX + 0.22, 9.48, panelW - 0.44, 0.60, 0.22, 0.28, 0.38);
+        drawText(panelX + 0.40, 9.66, "MAP GUIDE", 18, 1.0, 0.90, 0.35, true);
+
+        legendItem(panelX, 8.75, 0.36, 0.72, 0.32, "Grass / Ground (walk)");
+        legendItem(panelX, 8.05, 0.82, 0.26, 0.22, "House (blocked)");
+        legendItem(panelX, 7.35, 0.30, 0.32, 0.36, "Road (walk)");
+        legendItem(panelX, 6.65, 0.12, 0.48, 0.86, "Flood water (deadly)");
+        legendItem(panelX, 5.95, 1.00, 0.76, 0.12, "Flood Shelter (goal)");
+        legendItem(panelX, 5.25, 0.92, 0.18, 0.18, "You (character)");
+        legendItem(panelX, 4.55, 1.00, 1.00, 0.65, "Safe path (BFS)");
+
+        drawRect(panelX + 0.22, 3.35, panelW - 0.44, 0.58, 0.22, 0.28, 0.38);
+        drawText(panelX + 0.40, 3.53, "CONTROLS", 18, 1.0, 0.90, 0.35, true);
+
+        drawText(panelX + 0.40, 2.92, "Arrows / WASD : Move", 12, 0.90, 0.92, 0.96);
+        drawText(panelX + 0.40, 2.50, "P             : Pause / Resume", 12, 0.90, 0.92, 0.96);
+        drawText(panelX + 0.40, 2.08, `M             : Sound (${soundMuted ? "OFF" : "ON"})`, 12, 0.90, 0.92, 0.96);
+        drawText(panelX + 0.40, 1.66, "R             : Restart", 12, 0.90, 0.92, 0.96);
+        drawText(panelX + 0.40, 1.24, "F             : Fullscreen", 12, 0.90, 0.92, 0.96);
+        drawText(panelX + 0.40, 0.82, "Click P / Play: Pause / Info", 12, 0.90, 0.92, 0.96);
+        drawText(panelX + 0.40, 0.34, "Click Play Button to hide", 12, 1.0, 0.88, 0.35);
+      }
+
+      // ---------------------------------------------------------------------
+      // MAIN RENDER FUNCTION
+      // ---------------------------------------------------------------------
+      function render() {
+        // Background
+        drawRect(0, 0, WORLD_W, WORLD_H, 0.10, 0.12, 0.16);
+
+        // 1. Draw the 15x15 Cartoon Map
+        for (let x = 0; x < N; x++) {
+          for (let y = 0; y < N; y++) {
+            if (cellType[x][y] === HOUSE)        drawHouseTile(x, y);
+            else if (cellType[x][y] === ROAD)    drawRoadTile(x, y);
+            else if (cellType[x][y] === SHELTER) drawShelterTile(x, y);
+            else                                 drawGroundTile(x, y);
+
+            if (flooded[x][y]) drawFloodOverlay(x, y);
+
+            if (onPath[x][y] && state === 0 && !(x === shelterX && y === shelterY)) {
+              drawPathDot(x, y);
+            }
+          }
+        }
+
+        drawRectOutline(0.0, 0.0, N, N, 0.85, 0.88, 0.92, 2.0);
+
+        // 2. Cartoon Player + Overhead 1-sec Sign
+        drawPlayer(playerX, playerY);
+        drawOverheadSign();
+
+        // 3. Top Navbar
+        drawRect(0.0, 15.05, WORLD_W, 1.15, 0.14, 0.18, 0.25);
+        drawText(0.22, 15.65, "FLOOD ESCAPE", 18, 1.0, 0.88, 0.30, true);
+        drawText(0.22, 15.22, "- Reach the Shelter! (Play: Info)", 10, 0.85, 0.90, 0.96);
+
+        drawSafeLevelBoxes();
+        drawDangerLevelBoxes();
+        drawPauseButton();
+        drawPlayButton();
+
+        const mapCenterX = N * 0.5;
+
+        // 4. Paused Overlay Card
+        if (isPaused && state === 0) {
+          drawRect(0.0, 0.0, N, N, 0.0, 0.0, 0.0, 0.45);
+          drawRect(3.1, 6.2, 8.8, 2.6, 0.12, 0.15, 0.22, 0.96);
+          drawRectOutline(3.1, 6.2, 8.8, 2.6, 1.0, 0.84, 0.22, 2.5);
+
+          drawCenteredText(mapCenterX, 7.95, "PAUSED", 18, 1.0, 0.88, 0.30, true);
+
+          const pausePrompt = "Press 'P' or click P button to resume.";
+          const tw = textWorldWidth(pausePrompt, 12);
+          const padX = 0.55;
+          resumeBoxW = tw + 2.0 * padX;
+          resumeBoxX = mapCenterX - resumeBoxW * 0.5;
+          resumeBoxY = 6.68;
+          resumeBoxH = 0.65;
+
+          drawRect(resumeBoxX, resumeBoxY, resumeBoxW, resumeBoxH, 0.18, 0.24, 0.32, 0.95);
+          drawRectOutline(resumeBoxX, resumeBoxY, resumeBoxW, resumeBoxH, 1.0, 0.88, 0.30, 1.8);
+          drawCenteredText(mapCenterX, resumeBoxY + 0.24, pausePrompt, 12, 0.96, 0.96, 0.98);
+        }
+
+        // 5. Toggleable Side Panel Overlay (drawn ON TOP of PAUSED)
+        drawToggleSidePanel();
+
+        // 6. Win / Lose Overlay Card
+        if (state === 1 || state === 2) {
+          drawRect(0.0, 0.0, N, N, 0.0, 0.0, 0.0, 0.45);
+
+          const pulse = 0.5 + 0.5 * Math.sin(animTime * 5.0);
+          const pr = 0.10 + 0.90 * pulse;
+          const pg = 1.00;
+          const pb = 0.25 - 0.15 * pulse;
+
+          drawRect(2.6, 6.0, 9.8, 3.0, 0.12, 0.15, 0.22, 0.96);
+
+          const promptText = (state === 1) ? "Press R to play again." : "Press R to try again.";
+          const tw = textWorldWidth(promptText, 12);
+          const padX = 0.55;
+          restartBoxW = tw + 2.0 * padX;
+          restartBoxX = mapCenterX - restartBoxW * 0.5;
+          restartBoxY = 6.28;
+          restartBoxH = 0.65;
+
+          if (state === 1) {
+            drawRectOutline(2.6, 6.0, 9.8, 3.0, 0.25, 0.95, 0.35, 2.5);
+            drawCenteredText(mapCenterX, 8.15, "YOU ESCAPED!", 18, 0.30, 1.0, 0.40, true);
+            drawCenteredText(mapCenterX, 7.40, `Reached the flood shelter safely in ${moves} moves.`, 12, 1.0, 1.0, 1.0);
+          } else {
+            drawRectOutline(2.6, 6.0, 9.8, 3.0, 1.0, 0.28, 0.28, 2.5);
+            drawCenteredText(mapCenterX, 8.15, "GAME OVER", 18, 1.0, 0.30, 0.30, true);
+            drawCenteredText(mapCenterX, 7.40, "The rising flood caught you!", 12, 1.0, 1.0, 1.0);
+          }
+
+          drawRect(restartBoxX, restartBoxY, restartBoxW, restartBoxH, 0.18, 0.24, 0.32, 0.95);
+          drawRectOutline(restartBoxX, restartBoxY, restartBoxW, restartBoxH, pr, pg, pb, 1.8);
+          drawCenteredText(mapCenterX, restartBoxY + 0.24, promptText, 12, pr, pg, pb, true);
+        }
+      }
+
+      // ---------------------------------------------------------------------
+      // INPUT HANDLERS (Keyboard, Mouse, Touch)
+      // ---------------------------------------------------------------------
+      function toggleFullscreen() {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen?.().catch(() => {});
+        } else {
+          document.exitFullscreen?.().catch(() => {});
+        }
+      }
+
+      window.addEventListener("keydown", (e) => {
+        ensureAudio();
+        const k = e.key;
+        if (k === "ArrowUp" || k === "w" || k === "W") {
+          e.preventDefault();
+          movePlayer(0, 1);
+        } else if (k === "ArrowDown" || k === "s" || k === "S") {
+          e.preventDefault();
+          movePlayer(0, -1);
+        } else if (k === "ArrowLeft" || k === "a" || k === "A") {
+          e.preventDefault();
+          movePlayer(-1, 0);
+        } else if (k === "ArrowRight" || k === "d" || k === "D") {
+          e.preventDefault();
+          movePlayer(1, 0);
+        } else if (k === "r" || k === "R") {
+          playGameSound(SND.CLICK);
+          initGame();
+        } else if ((k === "p" || k === "P") && state === 0) {
+          playGameSound(SND.CLICK);
+          isPaused = !isPaused;
+        } else if (k === "m" || k === "M") {
+          soundMuted = !soundMuted;
+          if (!soundMuted) playGameSound(SND.CLICK);
+        } else if (k === "f" || k === "F") {
+          playGameSound(SND.CLICK);
+          toggleFullscreen();
+        }
+      });
+
+      function handleCanvasPointer(clientX, clientY) {
+        ensureAudio();
+        const rect = canvas.getBoundingClientRect();
+        const wx = ((clientX - rect.left) / rect.width) * WORLD_W;
+        const wy = ((rect.bottom - clientY) / rect.height) * WORLD_H;
+
+        // Clickable Restart button on Win / Game Over
+        if (
+          (state === 1 || state === 2) &&
+          wx >= restartBoxX && wx <= restartBoxX + restartBoxW &&
+          wy >= restartBoxY && wy <= restartBoxY + restartBoxH
+        ) {
+          playGameSound(SND.CLICK);
+          initGame();
+          return;
+        }
+
+        // Clickable Resume button on PAUSED overlay
+        if (
+          isPaused && state === 0 &&
+          wx >= resumeBoxX && wx <= resumeBoxX + resumeBoxW &&
+          wy >= resumeBoxY && wy <= resumeBoxY + resumeBoxH
+        ) {
+          playGameSound(SND.CLICK);
+          isPaused = false;
+          return;
+        }
+
+        // Play / Info Panel button
+        if (
+          wx >= btnX && wx <= btnX + btnSize &&
+          wy >= btnY && wy <= btnY + btnSize
+        ) {
+          playGameSound(SND.CLICK);
+          showSidePanel = !showSidePanel;
+          return;
+        }
+
+        // Pause ('P') button
+        if (
+          wx >= pauseBtnX && wx <= pauseBtnX + btnSize &&
+          wy >= pauseBtnY && wy <= pauseBtnY + btnSize &&
+          state === 0
+        ) {
+          playGameSound(SND.CLICK);
+          isPaused = !isPaused;
+        }
+      }
+
+      canvas.addEventListener("mousedown", (e) => {
+        if (e.button === 0) handleCanvasPointer(e.clientX, e.clientY);
+      });
+
+      // Touch swipe + tap on canvas
+      let touchStartX = 0;
+      let touchStartY = 0;
+      canvas.addEventListener("touchstart", (e) => {
+        if (e.touches.length === 1) {
+          touchStartX = e.touches[0].clientX;
+          touchStartY = e.touches[0].clientY;
+        }
+      }, { passive: true });
+
+      canvas.addEventListener("touchend", (e) => {
+        if (e.changedTouches.length !== 1) return;
+        const endX = e.changedTouches[0].clientX;
+        const endY = e.changedTouches[0].clientY;
+        const dx = endX - touchStartX;
+        const dy = endY - touchStartY;
+
+        if (Math.hypot(dx, dy) < 18) {
+          handleCanvasPointer(endX, endY);
+        } else {
+          ensureAudio();
+          if (Math.abs(dx) > Math.abs(dy)) {
+            movePlayer(dx > 0 ? 1 : -1, 0);
+          } else {
+            movePlayer(0, dy < 0 ? 1 : -1);
+          }
+        }
+      }, { passive: true });
+
+      // Mobile on-screen buttons
+      document.querySelectorAll("#touchControls button").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          ensureAudio();
+          const dir = btn.dataset.dir;
+          const act = btn.dataset.act;
+          if (dir === "up") movePlayer(0, 1);
+          else if (dir === "down") movePlayer(0, -1);
+          else if (dir === "left") movePlayer(-1, 0);
+          else if (dir === "right") movePlayer(1, 0);
+          else if (act === "pause" && state === 0) {
+            playGameSound(SND.CLICK);
+            isPaused = !isPaused;
+          } else if (act === "info") {
+            playGameSound(SND.CLICK);
+            showSidePanel = !showSidePanel;
+          } else if (act === "mute") {
+            soundMuted = !soundMuted;
+            if (!soundMuted) playGameSound(SND.CLICK);
+          } else if (act === "restart") {
+            playGameSound(SND.CLICK);
+            initGame();
+          }
+        });
+      });
+
+      // ---------------------------------------------------------------------
+      // MAIN LOOP
+      // ---------------------------------------------------------------------
+      let lastTime = performance.now();
+
+      function loop(now) {
+        const dt = Math.min(0.1, (now - lastTime) / 1000);
+        lastTime = now;
+
+        if (!isPaused || state !== 0) {
+          animTime += dt;
+          if (signTimer > 0.0) {
+            signTimer -= dt;
+            if (signTimer <= 0.0) {
+              signTimer = 0.0;
+              overheadSign = 0;
+            }
+          }
+        }
+
+        if (state === 0 && !isPaused) {
+          floodAccum += dt;
+          while (floodAccum >= 1.0) {
+            floodAccum -= 1.0;
+            secondsLeft--;
+            if (secondsLeft <= 0) {
+              riseWater();
+              secondsLeft = RISE_SEC;
+              if (state !== 0) break;
+            }
+          }
+        }
+
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      window.addEventListener("resize", resizeCanvas);
+      document.addEventListener("fullscreenchange", () => setTimeout(resizeCanvas, 50));
+
+      resizeCanvas();
+      initGame();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
